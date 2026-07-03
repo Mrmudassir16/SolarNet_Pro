@@ -585,6 +585,11 @@ async function refreshChart() {
       `Source: ${src}${est}`;
   }
 
+  if (el('roi-sun-hours') && d.productive_hours) {
+    el('roi-sun-hours').value = d.productive_hours;
+    calculateROI();
+  }
+
   const gInsight = el('graph-insight');
   if (gInsight && d.times && d.productive_hours > 0) {
     gInsight.classList.remove('hidden');
@@ -795,6 +800,46 @@ function toggleAutoRefresh() {
   }
 }
 
+/* ── ROI Calculator ──────────────────────────────────────── */
+async function calculateROI() {
+  const btn = el('roi-btn');
+  const errDiv = el('roi-err');
+  if (errDiv) { errDiv.style.display = 'none'; errDiv.textContent = ''; }
+  if (btn) btn.textContent = '⏳ Calculating…';
+  
+  const payload = {
+    panel_count: parseInt(el('roi-panel-count').value) || 10,
+    panel_watt: parseFloat(el('roi-panel-watt').value) || 400,
+    efficiency: parseFloat(el('roi-efficiency').value) / 100 || 0.20,
+    sun_hours: parseFloat(el('roi-sun-hours').value) || 5.5,
+    tariff: parseFloat(el('roi-tariff').value) || 7.0,
+    system_cost: parseFloat(el('roi-system-cost').value) || 150000
+  };
+
+  try {
+    const d = await fetchJ('/api/panel-estimate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (d.error) throw new Error(d.error);
+    
+    if (el('roi-out-kwp')) el('roi-out-kwp').textContent = d.total_kwp?.toFixed(2) || '—';
+    if (el('roi-out-savings')) el('roi-out-savings').textContent = d.annual_saving?.toLocaleString(undefined, {maximumFractionDigits: 0}) || '—';
+    if (el('roi-out-annual-kwh')) el('roi-out-annual-kwh').textContent = d.annual_kwh?.toLocaleString(undefined, {maximumFractionDigits: 0}) || '—';
+    if (el('roi-out-co2')) el('roi-out-co2').textContent = d.co2_saved_kg?.toLocaleString(undefined, {maximumFractionDigits: 0}) || '—';
+    if (el('roi-out-payback')) el('roi-out-payback').textContent = d.payback_years?.toFixed(1) || '—';
+    if (el('roi-out-pct')) el('roi-out-pct').textContent = d.roi_pct?.toFixed(1) || '—';
+  } catch (e) {
+    if (errDiv) {
+      errDiv.textContent = '⚠ ' + e.message;
+      errDiv.style.display = 'block';
+    }
+  } finally {
+    if (btn) btn.textContent = '📊 CALCULATE ROI';
+  }
+}
+
 /* ── Init ────────────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
   initDefaultChart();
@@ -803,4 +848,11 @@ document.addEventListener('DOMContentLoaded', () => {
   el('city-input')?.addEventListener('keydown', e => {
     if (e.key === 'Enter') fetchCity();
   });
+  
+  // ROI inputs change listeners for instant recalculations
+  ['roi-panel-count', 'roi-panel-watt', 'roi-efficiency', 'roi-sun-hours', 'roi-tariff', 'roi-system-cost'].forEach(id => {
+    el(id)?.addEventListener('input', calculateROI);
+  });
+  // Calculate initially on page load
+  calculateROI();
 });
